@@ -112,6 +112,7 @@ nav.tabs svg{width:24px;height:24px}
 .small{font-size:12px}
 .toast{position:fixed;left:50%;bottom:calc(84px + var(--safe-b));transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;z-index:80;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
 .toast.show{opacity:1}
+.sheet-bg.open ~ .toast{bottom:auto;top:calc(var(--safe-t) + 64px)}
 .fab{position:fixed;right:18px;bottom:calc(78px + var(--safe-b));z-index:31;width:56px;height:56px;border-radius:50%;border:0;background:var(--accent);color:#fff;font-size:30px;box-shadow:0 8px 24px rgba(255,92,138,.45)}
 .hidden{display:none!important}
 label.f{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px;font-weight:600}
