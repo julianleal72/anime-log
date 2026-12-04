@@ -155,9 +155,12 @@ textarea.input{min-height:90px;resize:vertical}
     <div class="row">
       <input class="input grow" id="aq" type="search" placeholder="Search anime catalogue (e.g. Akira)…" autocomplete="off" enterkeyhint="search">
     </div>
-    <div class="row small muted" style="margin:8px 2px 12px;justify-content:space-between">
-      <span id="srcLabel"></span>
-      <button class="btn small" id="manualBtn" style="padding:6px 10px">+ Add manually</button>
+    <div class="row small muted" style="margin:8px 2px 12px;justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <span id="srcLabel" class="grow"></span>
+      <span class="row" style="gap:6px;flex:none">
+        <button class="btn small" id="bulkAddBtn" style="padding:6px 10px">Bulk add</button>
+        <button class="btn small" id="manualBtn" style="padding:6px 10px">+ Add manually</button>
+      </span>
     </div>
     <div id="results"><div class="empty"><b>Find an anime</b>Search by title, then tap a result to add it with its poster, year, designation and episode count.</div></div>
   </section>
@@ -175,15 +178,6 @@ textarea.input{min-height:90px;resize:vertical}
         <input type="file" id="importFile" accept=".json,application/json,.csv,text/csv" class="hidden">
       </div>
       <p class="muted small" id="lastBackup"></p>
-    </div>
-    <div class="panel">
-      <h2>Bulk add titles</h2>
-      <p class="muted small">Paste one title per line (e.g. from a spreadsheet). They're added instantly, then matched to the catalogue in the background to pull posters and details.</p>
-      <textarea class="input" id="bulkText" placeholder="Cowboy Bebop&#10;Akira&#10;Perfect Blue"></textarea>
-      <div class="row" style="margin-top:8px;flex-wrap:wrap">
-        <select class="input" id="bulkStatus" style="width:auto"></select>
-        <button class="btn primary" id="bulkBtn">Add titles</button>
-      </div>
     </div>
     <div class="panel">
       <h2>Catalogue matching</h2>
@@ -205,10 +199,6 @@ textarea.input{min-height:90px;resize:vertical}
       <div class="seg" id="themeSeg">
         <button data-v="auto">System</button><button data-v="dark">Dark</button><button data-v="light">Light</button>
       </div>
-    </div>
-    <div class="panel">
-      <h2>Danger zone</h2>
-      <button class="btn danger" id="wipeBtn">Delete entire library</button>
     </div>
     <p class="muted small" style="text-align:center">Anime Log · data via <a href="https://tenrai.org" target="_blank" rel="noopener">MyAnimeList (via Tenrai)</a>/<a href="https://myanimelist.net" target="_blank" rel="noopener">MyAnimeList</a> and <a href="https://anilist.co" target="_blank" rel="noopener">AniList</a>. Artwork belongs to its owners.</p>
   </section>
@@ -412,7 +402,7 @@ function renderLibrary(){
   const el = $('#libList');
   el.className = prefs.view==='list' ? 'list' : 'grid';
   $('#layoutBtn').textContent = prefs.view==='list' ? '▦' : '☰';
-  if (!library.length){ el.className=''; el.innerHTML = `<div class="empty"><b>Your library is empty</b>Tap <b style="display:inline;color:var(--accent)">+</b> to search for an anime and add it, or bulk-paste titles / import a backup in Settings.</div>`; return; }
+  if (!library.length){ el.className=''; el.innerHTML = `<div class="empty"><b>Your library is empty</b>Tap <b style="display:inline;color:var(--accent)">+</b> to search for an anime and add it, use Bulk add, or import a backup in Settings.</div>`; return; }
   if (!items.length){ el.className=''; el.innerHTML = `<div class="empty"><b>No matches</b>Try a different search or filter.</div>`; return; }
   el.innerHTML = items.map(e => {
     const pct = e.episodes ? Math.min(100, Math.round(100*e.progress/e.episodes)) : 0;
@@ -654,6 +644,7 @@ async function doSearch(){
 $('#aq').addEventListener('input', debounce(doSearch, 450));
 $('#aq').addEventListener('keydown', ev=>{ if (ev.key==='Enter'){ ev.preventDefault(); doSearch(); $('#aq').blur(); } });
 $('#manualBtn').onclick=()=>openEditor(null);
+$('#bulkAddBtn').onclick=()=>openBulkAdd();
 
 /* ======================= Stats ======================= */
 function renderStats(){
@@ -732,14 +723,37 @@ function parseCSV(text){
 }
 
 /* ======================= Bulk add + background matching ======================= */
-$('#bulkBtn').onclick=()=>{
+function openBulkAdd(){
+  openSheet(`
+    <h2>Bulk add titles</h2>
+    <p class="muted small">Paste one title per line (e.g. from a spreadsheet). They're added instantly, then matched to the catalogue in the background to pull posters and details.</p>
+    <textarea class="input" id="bulkText" placeholder="Cowboy Bebop&#10;Akira&#10;Perfect Blue"></textarea>
+    <div class="row" style="margin-top:8px;flex-wrap:wrap">
+      <select class="input" id="bulkStatus" style="width:auto" aria-label="Status for added titles"></select>
+      <button class="btn primary" id="bulkBtn">Add titles</button>
+    </div>
+    <p class="muted small" id="bulkMatchProgress"></p>
+  `);
+  $('#bulkStatus').innerHTML = STATUSES.map(s=>`<option value="${s.id}" ${s.id==='completed'?'selected':''}>${s.label}</option>`).join('');
+  const live = $('#matchProgress').textContent;
+  if (live) $('#bulkMatchProgress').textContent = live;
+  $('#bulkText').focus();
+  $('#bulkBtn').onclick = addBulkTitles;
+}
+function addBulkTitles(){
   const st = $('#bulkStatus').value;
   const lines = $('#bulkText').value.split(/\r?\n/).map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
   let added = 0;
   for (const t of lines){ if (library.some(e=>norm(e.title)===norm(t))) continue; library.push(sanitizeEntry({title:t, status:st, matched:false})); added++; }
   save(); $('#bulkText').value=''; renderAll(); toast(`Added ${added} title${added===1?'':'s'}. Matching posters…`);
   if (added) matchAll();
-};
+}
+function setMatchProgress(text){
+  const main = $('#matchProgress');
+  if (main) main.textContent = text;
+  const sheet = $('#bulkMatchProgress');
+  if (sheet) sheet.textContent = text;
+}
 let matching = false, stopMatching = false;
 function bestMatch(title, items){
   const n = norm(title);
@@ -759,7 +773,7 @@ async function matchAll(){
   let done = 0, ok = 0;
   for (const e of todo){
     if (stopMatching) break;
-    $('#matchProgress').textContent = `Matching ${done+1}/${todo.length}: ${e.title}`;
+    setMatchProgress(`Matching ${done+1}/${todo.length}: ${e.title}`);
     try{
       const {items} = await catalogSearch(e.title, 8);
       if (items.length){ applyMatch(e, bestMatch(e.title, items)); ok++; save(); }
@@ -770,7 +784,7 @@ async function matchAll(){
     await sleep(prefs.source==='anilist' || Date.now() < jikanDownUntil ? 900 : 1100); // stay under API rate limits
   }
   matching = false; $('#matchAllBtn').disabled = false; $('#stopMatchBtn').disabled = true;
-  $('#matchProgress').textContent = `Matched ${ok} of ${done}. Check entries marked ⚠︎ and use “Re-match” if a match looks wrong.`;
+  setMatchProgress(`Matched ${ok} of ${done}. Check entries marked ⚠︎ and use “Re-match” if a match looks wrong.`);
   renderAll();
 }
 $('#matchAllBtn').onclick = () => { library.forEach(e=>{ e.noMatch=false; }); matchAll(); };
@@ -779,7 +793,6 @@ $('#stopMatchBtn').onclick = () => { stopMatching = true; };
 /* ======================= Settings ======================= */
 function applyTheme(){ const r=document.documentElement; r.classList.remove('auto','light','dark'); r.classList.add(prefs.theme); }
 function renderSettings(){
-  $('#bulkStatus').innerHTML = STATUSES.map(s=>`<option value="${s.id}" ${s.id==='completed'?'selected':''}>${s.label}</option>`).join('');
   $('#srcSel').value = prefs.source;
   $$('#themeSeg button').forEach(b=>b.classList.toggle('on', b.dataset.v===prefs.theme));
   const un = library.filter(e=>!e.matched).length;
@@ -788,7 +801,6 @@ function renderSettings(){
 }
 $('#srcSel').onchange=()=>{ prefs.source=$('#srcSel').value; savePrefs(); };
 $('#themeSeg').addEventListener('click', ev=>{ const b=ev.target.closest('button'); if(!b) return; prefs.theme=b.dataset.v; savePrefs(); applyTheme(); renderSettings(); });
-$('#wipeBtn').onclick=()=>{ if (library.length && confirm('Delete ALL entries? Export a backup first!') && confirm('Really delete everything?')){ library=[]; save(); renderAll(); toast('Library cleared'); } };
 
 /* ======================= Navigation & events ======================= */
 function show(view){
@@ -802,7 +814,7 @@ function show(view){
   if (view==='library') renderLibrary();
   if (view==='stats') renderStats();
   if (view==='settings') renderSettings();
-  if (view==='add'){ $('#srcLabel').textContent = lastSrc?`Results from ${lastSrc}`:''; setTimeout(()=>$('#aq').focus(), 50); }
+  if (view==='add'){ $('#srcLabel').textContent = lastSrc?`Results from ${lastSrc}`:''; setTimeout(()=>{ if (!$('#sheetBg').classList.contains('open')) $('#aq').focus(); }, 50); }
   window.scrollTo(0,0);
 }
 function renderAll(){ renderLibrary(); if (currentView==='stats') renderStats(); if (currentView==='settings') renderSettings(); }

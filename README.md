@@ -32,7 +32,7 @@ The project zip didn't come through in the export. I worked from its README and 
 3. **Rating out of 10, notes, favourites, start/finish dates, rewatch count**
 4. **Backup catalogue:** if Tenrai is down, it automatically switches to AniList for 5 minutes (you can change this in Settings). The stored source preference is still `jikan`, which now means MyAnimeList via Tenrai.
 5. **Manual add + your own poster photo** for obscure OVAs that aren't in any catalogue (your to-watch list has a lot of these)
-6. **Bulk add:** paste a list of titles. They're added straight away and matched to posters and details in the background
+6. **Bulk add:** on the Add tab, paste a list of titles. They're added straight away and matched to posters and details in the background
 7. **Your "Every Anime Ever" sheet is ready to import:** `starter-library-from-every-anime-ever.json` has 580 titles (378 completed, 175 plan to watch, 7 watching, 20 on hold). The "Watching v2" details and the to-watch links are carried over into notes
 8. **Re-match** any entry that matched the wrong show, plus **Edit details** to fix the year, type or episode count by hand
 9. **Two extra sorts:** recently updated and my rating. You can also filter by designation, search covers genres, studios and notes, and there's a grid/list toggle
