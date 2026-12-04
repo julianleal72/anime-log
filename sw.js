@@ -1,5 +1,5 @@
 // Anime Log service worker: offline app shell + cached poster art.
-const SHELL = 'animelog-shell-v1';
+const SHELL = 'animelog-shell-v2';
 const ART = 'animelog-art-v1';
 const SHELL_FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
@@ -14,7 +14,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   // Catalogue APIs: always network (search needs to be live).
-  if (/jikan\.moe|anilist\.co$/.test(url.hostname) && !req.destination.includes('image')) return;
+  if (/tenrai\.org|anilist\.co$/.test(url.hostname) && !req.destination.includes('image')) return;
   // Poster images: cache-first so your library looks right offline.
   if (req.destination === 'image' && url.origin !== location.origin) {
     e.respondWith(caches.open(ART).then(async c => {

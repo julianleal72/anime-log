@@ -189,8 +189,8 @@ textarea.input{min-height:90px;resize:vertical}
       <h2>Catalogue matching</h2>
       <label class="f" for="srcSel">Catalogue source</label>
       <select class="input" id="srcSel">
-        <option value="auto">Auto: Jikan (MyAnimeList), fall back to AniList</option>
-        <option value="jikan">Jikan (MyAnimeList) only</option>
+        <option value="auto">Auto: MyAnimeList (via Tenrai), fall back to AniList</option>
+        <option value="jikan">MyAnimeList (via Tenrai) only</option>
         <option value="anilist">AniList only</option>
       </select>
       <p class="muted small" id="unmatchedInfo"></p>
@@ -210,7 +210,7 @@ textarea.input{min-height:90px;resize:vertical}
       <h2>Danger zone</h2>
       <button class="btn danger" id="wipeBtn">Delete entire library</button>
     </div>
-    <p class="muted small" style="text-align:center">Anime Log · data via <a href="https://jikan.moe" target="_blank" rel="noopener">Jikan</a>/<a href="https://myanimelist.net" target="_blank" rel="noopener">MyAnimeList</a> and <a href="https://anilist.co" target="_blank" rel="noopener">AniList</a>. Artwork belongs to its owners.</p>
+    <p class="muted small" style="text-align:center">Anime Log · data via <a href="https://tenrai.org" target="_blank" rel="noopener">MyAnimeList (via Tenrai)</a>/<a href="https://myanimelist.net" target="_blank" rel="noopener">MyAnimeList</a> and <a href="https://anilist.co" target="_blank" rel="noopener">AniList</a>. Artwork belongs to its owners.</p>
   </section>
 </main>
 
@@ -231,6 +231,7 @@ textarea.input{min-height:90px;resize:vertical}
 /* ======================= Constants ======================= */
 const STORE_KEY = 'animeLog.v1';
 const PREF_KEY = 'animeLog.prefs.v1';
+const MAL_API = 'https://api.tenrai.org/v1';
 const STATUSES = [
   {id:'watching', label:'Watching'},
   {id:'completed', label:'Completed'},
@@ -324,13 +325,13 @@ function fromAniList(m){
 }
 let lastJikan = 0, jikanDownUntil = 0;
 async function jikanSearch(q, limit=20){
-  const wait = 400 - (Date.now()-lastJikan); if (wait>0) await sleep(wait); // Jikan: max 3 req/s
+  const wait = 400 - (Date.now()-lastJikan); if (wait>0) await sleep(wait); // Tenrai: 120 req/min
   lastJikan = Date.now();
   const ctrl = new AbortController(); const t = setTimeout(()=>ctrl.abort(), 9000);
   try{
-    const r = await fetch(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(q)}&limit=${limit}&order_by=popularity&sort=asc`, {signal:ctrl.signal});
+    const r = await fetch(`${MAL_API}/anime?q=${encodeURIComponent(q)}&limit=${limit}&order_by=popularity&sort=asc`, {signal:ctrl.signal});
     if (r.status===429){ await sleep(1500); return jikanSearch(q,limit); }
-    if (!r.ok) throw new Error('Jikan HTTP '+r.status);
+    if (!r.ok) throw new Error('Tenrai HTTP '+r.status);
     const j = await r.json();
     return (j.data||[]).map(fromJikan);
   } finally { clearTimeout(t); }
@@ -348,12 +349,12 @@ async function anilistSearch(q, limit=20){
 }
 async function catalogSearch(q, limit=20){
   if (prefs.source==='anilist') return {items: await anilistSearch(q,limit), src:'AniList'};
-  if (prefs.source==='jikan') return {items: await jikanSearch(q,limit), src:'MyAnimeList (Jikan)'};
+  if (prefs.source==='jikan') return {items: await jikanSearch(q,limit), src:'MyAnimeList (via Tenrai)'};
   if (Date.now() > jikanDownUntil){
-    try { return {items: await jikanSearch(q,limit), src:'MyAnimeList (Jikan)'}; }
-    catch(e){ console.warn('Jikan failed, using AniList for 5 min', e); jikanDownUntil = Date.now() + 5*60*1000; }
+    try { return {items: await jikanSearch(q,limit), src:'MyAnimeList (via Tenrai)'}; }
+    catch(e){ console.warn('Tenrai failed, using AniList for 5 min', e); jikanDownUntil = Date.now() + 5*60*1000; }
   }
-  return {items: await anilistSearch(q,limit), src:'AniList (Jikan unavailable)'};
+  return {items: await anilistSearch(q,limit), src:'AniList (Tenrai unavailable)'};
 }
 function findInLibrary(r){
   return library.find(e => (r.malId && e.malId===r.malId) || (r.anilistId && e.anilistId===r.anilistId));

@@ -24,13 +24,13 @@ The project zip didn't come through in the export. I worked from its README and 
 - **Weaknesses:** it only catalogued titles. There was no watch status, episode progress, rating or notes. It relied on a single API (ChatGPT itself couldn't reach Jikan when testing, so search was never tested). There was no manual entry for obscure titles, no bulk import, and it wouldn't work without hosting
 
 ## What the new app (Anime Log) takes and adds
-**Kept from ChatGPT:** the same platform (iPhone web app, Add to Home Screen), Jikan/MyAnimeList as the main catalogue, all 8 required sorts, library search, stats, JSON export/import with merge, offline support, honest poster sourcing.
+**Kept from ChatGPT:** the same platform (iPhone web app, Add to Home Screen), MyAnimeList as the main catalogue, all 8 required sorts, library search, stats, JSON export/import with merge, offline support, honest poster sourcing. The public Jikan API (`api.jikan.moe`) shut down on 1 Oct 2026, so catalogue search now uses [Tenrai](https://tenrai.org) (`https://api.tenrai.org/v1`), which returns the same Jikan v4 response shape.
 
 **Improvements:**
 1. **Watch tracking:** Watching / Completed / Plan to Watch / On Hold / Dropped, with filter chips and counts
 2. **Episode progress:** ± buttons on the card and in the detail view. Reaching the last episode marks the show completed
 3. **Rating out of 10, notes, favourites, start/finish dates, rewatch count**
-4. **Backup catalogue:** if Jikan is down, it automatically switches to AniList (you can change this in Settings)
+4. **Backup catalogue:** if Tenrai is down, it automatically switches to AniList for 5 minutes (you can change this in Settings). The stored source preference is still `jikan`, which now means MyAnimeList via Tenrai.
 5. **Manual add + your own poster photo** for obscure OVAs that aren't in any catalogue (your to-watch list has a lot of these)
 6. **Bulk add:** paste a list of titles. They're added straight away and matched to posters and details in the background
 7. **Your "Every Anime Ever" sheet is ready to import:** `starter-library-from-every-anime-ever.json` has 580 titles (378 completed, 175 plan to watch, 7 watching, 20 on hold). The "Watching v2" details and the to-watch links are carried over into notes
@@ -54,4 +54,4 @@ The project zip didn't come through in the export. I worked from its README and 
 ## Caveats
 - Posters come from MyAnimeList or AniList key art. That's usually the official poster, but not always the theatrical one-sheet
 - Auto-matching chooses the TV series or the earliest release when a title is ambiguous. Check sequels and franchises (for example, JoJo matched the 1993 OVA)
-- AniList's API terms limit its use in competing tracker *services*. That's why Jikan is the default and AniList is only the backup for this personal, on-device app
+- AniList's API terms limit its use in competing tracker *services*. That's why MyAnimeList (via Tenrai) is the default and AniList is only the backup for this personal, on-device app. Tenrai allows 120 requests per minute per IP and sends open CORS; a 429 still backs off, and a failed Tenrai search falls back to AniList.
