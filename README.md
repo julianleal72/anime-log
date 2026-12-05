@@ -49,7 +49,18 @@ The project zip didn't come through in the export. I worked from its README and 
 3. Open the app from the new icon → **Settings → Import…** → choose `starter-library-from-every-anime-ever.json` (save it to Files first) → **Match unmatched titles**. That takes about 1 second per title, so roughly 10 minutes for all 580. You can keep using the app while it runs, and **Stop** whenever you want
 4. Titles marked ⚠︎ didn't find a match. Open one and use **Re-match** or **Edit details**. Western shows (Invincible, Castlevania, Arcane, Blue Eye Samurai) aren't in the anime catalogues, so set their posters by hand
 
-**Data:** everything stays on your phone (localStorage). Use **Export JSON** now and then and keep the file in iCloud Drive. To move to a new device, import that file.
+**Data:** the library is stored in this browser (localStorage). Use **Settings → Sync** to keep your phone and desktop together, and **Export JSON** now and then as a file you keep in iCloud Drive. To move without GitHub, import that file.
+
+## Sync
+
+**Settings → Sync** stores the library in a private GitHub gist, so a show logged on your phone shows up on your desktop. No server of ours is involved. The token stays in this browser only.
+
+1. Create a classic personal access token with **only** the `gist` scope: <https://github.com/settings/tokens/new?scopes=gist&description=Anime%20Log%20sync>
+2. On each device, open **Settings → Sync**, paste the token, and tap **Connect**. The first device creates a private gist containing `anime-log.json`. Each later device finds that gist.
+3. If this device already has a different library, you choose whether to use the cloud copy or upload this device.
+4. Changes upload a few seconds after you make them. Opening the app, or coming back to the tab, downloads the library when the other device has a newer save. Last write wins.
+
+**Sync now** checks immediately. **Disconnect** forgets the token on this device; the gist and your library stay. An expired token shows "Token invalid or expired" and deletes nothing. Export JSON still works as a manual backup.
 
 ## Caveats
 - Posters come from MyAnimeList or AniList key art. That's usually the official poster, but not always the theatrical one-sheet

@@ -1,5 +1,5 @@
 // Anime Log service worker: offline app shell + cached poster art.
-const SHELL = 'animelog-shell-v3';
+const SHELL = 'animelog-shell-v4';
 const ART = 'animelog-art-v1';
 const SHELL_FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
@@ -11,8 +11,10 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // GitHub gist sync and raw gist files: never intercept, never cache.
+  if (url.hostname === 'api.github.com' || url.hostname === 'gist.githubusercontent.com') return;
+  if (req.method !== 'GET') return;
   // Catalogue APIs: always network (search needs to be live).
   if (/tenrai\.org|anilist\.co$/.test(url.hostname) && !req.destination.includes('image')) return;
   // Poster images: cache-first so your library looks right offline.
