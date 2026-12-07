@@ -171,7 +171,7 @@ textarea.input{min-height:90px;resize:vertical}
   <section id="view-settings" class="hidden">
     <div class="panel">
       <h2>Backup</h2>
-      <p class="muted small">Your library lives only in this browser on this device. Export a backup regularly (e.g. save it to iCloud Drive / Files).</p>
+      <p class="muted small">Your library is stored in this browser. Export a file (for example to iCloud Drive / Files), or use Sync to keep your other devices up to date.</p>
       <div class="row" style="flex-wrap:wrap">
         <button class="btn primary" id="exportBtn">Export JSON</button>
         <button class="btn" id="exportCsvBtn">Export CSV</button>
@@ -179,6 +179,18 @@ textarea.input{min-height:90px;resize:vertical}
         <input type="file" id="importFile" accept=".json,application/json,.csv,text/csv" class="hidden">
       </div>
       <p class="muted small" id="lastBackup"></p>
+    </div>
+    <div class="panel">
+      <h2>Sync</h2>
+      <p class="muted small">Keep this library in a private GitHub gist so a show you log on your phone shows up on your desktop.</p>
+      <label class="f" for="syncToken">GitHub personal access token</label>
+      <input class="input" id="syncToken" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ghp_…">
+      <p class="muted small">Classic token with only the gist scope. <a href="https://github.com/settings/tokens/new?scopes=gist&description=Anime%20Log%20sync" target="_blank" rel="noopener">Create a token</a></p>
+      <div class="row" style="flex-wrap:wrap;margin-top:8px">
+        <button class="btn primary" id="syncConnectBtn">Connect</button>
+        <button class="btn" id="syncNowBtn">Sync now</button>
+      </div>
+      <p class="muted small" id="syncStatus">Not connected.</p>
     </div>
     <div class="panel">
       <h2>Catalogue matching</h2>
@@ -252,6 +264,7 @@ function load(){
 function save(){
   try { localStorage.setItem(STORE_KEY, JSON.stringify({version:1, items:library})); }
   catch(e){ toast('⚠️ Storage full — export a backup and remove uploaded posters'); console.error(e); }
+  noteLocalChange();
 }
 function savePrefs(){ try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch(e){} }
 
@@ -681,8 +694,9 @@ function download(name, text, type){
   a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
 }
 $('#exportBtn').onclick=()=>{
-  download(`anime-log-backup-${today()}.json`, JSON.stringify({app:'Anime Log', version:1, exportedAt:new Date().toISOString(), items:library}, null, 2), 'application/json');
-  prefs.lastBackup = new Date().toISOString(); savePrefs(); renderSettings(); toast('Backup downloaded');
+  const at = new Date().toISOString();
+  download(`anime-log-backup-${today()}.json`, JSON.stringify(backupObject(at), null, 2), 'application/json');
+  prefs.lastBackup = at; savePrefs(); renderSettings(); toast('Backup downloaded');
 };
 $('#exportCsvBtn').onclick=()=>{
   const cols = ['title','titleEnglish','year','startDate','type','episodes','status','progress','rating','favorite','startedAt','finishedAt','rewatches','genres','studios','malId','anilistId','notes'];
@@ -693,10 +707,10 @@ $('#importBtn').onclick=()=>$('#importFile').click();
 $('#importFile').onchange=async ()=>{
   const f = $('#importFile').files[0]; if (!f) return; $('#importFile').value='';
   try{
-    const text = await f.text(); let items;
-    if (/\.csv$/i.test(f.name) || !/^\s*[\[{]/.test(text)) items = parseCSV(text);
-    else { const d = JSON.parse(text); items = Array.isArray(d) ? d : (d.items || d.library || d.anime || d.entries || []); }
-    const incoming = items.map(sanitizeEntry).filter(Boolean);
+    const text = await f.text();
+    const incoming = (/\.csv$/i.test(f.name) || !/^\s*[\[{]/.test(text))
+      ? parseCSV(text).map(sanitizeEntry).filter(Boolean)
+      : itemsFromBackupData(JSON.parse(text));
     if (!incoming.length){ toast('No anime found in that file'); return; }
     const replace = library.length && confirm(`Found ${incoming.length} entries.\n\nOK = REPLACE your current library (${library.length})\nCancel = MERGE (skip duplicates)`);
     if (replace){ library = incoming; }
@@ -722,6 +736,321 @@ function parseCSV(text){
   const head = rows.shift().map(h=>h.trim());
   return rows.filter(r=>r.some(x=>x.trim())).map(r=>{ const o={}; head.forEach((h,i)=>o[h]=r[i]); if(o.genres) o.genres=o.genres.split(';').map(s=>s.trim()).filter(Boolean); if(o.studios) o.studios=o.studios.split(';').map(s=>s.trim()).filter(Boolean); if(o.favorite) o.favorite = o.favorite==='true'; return o; });
 }
+
+/* ======================= Sync (private GitHub gist) ======================= */
+// Token and gist id live in localStorage only. Never log the token or request headers.
+const SYNC_TOKEN_KEY = 'animeLog.sync.token';
+const SYNC_GIST_KEY = 'animeLog.sync.gistId';
+const SYNC_UPDATED_KEY = 'animeLog.sync.updatedAt';
+const SYNC_LAST_KEY = 'animeLog.sync.lastAt';
+const SYNC_ERR_KEY = 'animeLog.sync.error';
+const SYNC_FILE = 'anime-log.json';
+const SYNC_DEBOUNCE_MS = 3000;
+const GH_API = 'https://api.github.com';
+
+function syncToken(){ try { return localStorage.getItem(SYNC_TOKEN_KEY) || ''; } catch(e){ return ''; } }
+function syncGistId(){ try { return localStorage.getItem(SYNC_GIST_KEY) || ''; } catch(e){ return ''; } }
+function syncUpdatedAt(){ try { return localStorage.getItem(SYNC_UPDATED_KEY) || ''; } catch(e){ return ''; } }
+function syncReady(){ return !!(syncToken() && syncGistId()); }
+
+let syncPushTimer = null;
+let syncChain = Promise.resolve();
+let syncBusy = 0;
+
+function enqueueSync(task){
+  const run = syncChain.then(task, task);
+  syncChain = run.then(() => {}, () => {});
+  return run;
+}
+function noteLocalChange(){
+  try { localStorage.setItem(SYNC_UPDATED_KEY, new Date().toISOString()); } catch(e){}
+  if (!syncReady()) return;
+  clearTimeout(syncPushTimer);
+  syncPushTimer = setTimeout(() => {
+    syncPushTimer = null;
+    enqueueSync(async () => {
+      try { await pushCurrent(); }
+      catch(e){ showSyncError(e, false); }
+    });
+  }, SYNC_DEBOUNCE_MS);
+}
+function backupObject(exportedAt){
+  return {app:'Anime Log', version:1, exportedAt: exportedAt || new Date().toISOString(), items:library};
+}
+function itemsFromBackupData(d){
+  let items = Array.isArray(d) ? d : (d && (d.items || d.library || d.anime || d.entries)) || [];
+  if (!Array.isArray(items) && items && Array.isArray(items.items)) items = items.items;
+  return items.map(sanitizeEntry).filter(Boolean);
+}
+function syncDocument(updatedAt){
+  const at = updatedAt || syncUpdatedAt() || new Date().toISOString();
+  return {version:1, updatedAt:at, library: backupObject(at)};
+}
+function beginSyncUi(label){
+  syncBusy++;
+  const el = $('#syncStatus');
+  if (el && label){ el.textContent = label; el.style.color = ''; }
+  const c = $('#syncConnectBtn'), n = $('#syncNowBtn');
+  if (c) c.disabled = true;
+  if (n) n.disabled = true;
+}
+function endSyncUi(){
+  syncBusy = Math.max(0, syncBusy - 1);
+  paintSyncStatus();
+}
+function paintSyncStatus(){
+  const connected = syncReady();
+  const btn = $('#syncConnectBtn');
+  if (btn){ btn.textContent = connected ? 'Disconnect' : 'Connect'; btn.disabled = syncBusy > 0; }
+  const nowBtn = $('#syncNowBtn');
+  if (nowBtn) nowBtn.disabled = syncBusy > 0 || !connected;
+  const input = $('#syncToken');
+  if (input && document.activeElement !== input && !input.value) input.placeholder = syncToken() ? 'Token saved on this device' : 'ghp_…';
+  const el = $('#syncStatus');
+  if (!el) return;
+  if (syncBusy && (el.textContent === 'Syncing…' || el.textContent === 'Connecting…')) return;
+  let err = '', last = '';
+  try { err = localStorage.getItem(SYNC_ERR_KEY) || ''; last = localStorage.getItem(SYNC_LAST_KEY) || ''; } catch(e){}
+  if (err){ el.textContent = err; el.style.color = 'var(--bad)'; }
+  else if (connected && last){ el.textContent = 'Last synced: ' + new Date(last).toLocaleString(); el.style.color = ''; }
+  else if (connected){ el.textContent = 'Connected.'; el.style.color = ''; }
+  else { el.textContent = 'Not connected.'; el.style.color = ''; }
+}
+function markSyncOk(){
+  try {
+    localStorage.setItem(SYNC_LAST_KEY, new Date().toISOString());
+    localStorage.removeItem(SYNC_ERR_KEY);
+  } catch(e){}
+}
+function showSyncError(e, toastIt){
+  let msg = (e && e.status === 401) ? 'Token invalid or expired' : ((e && e.message) || 'Sync failed');
+  const token = syncToken();
+  if (token && msg.indexOf(token) !== -1) msg = msg.split(token).join('…');
+  try { localStorage.setItem(SYNC_ERR_KEY, msg); } catch(_){}
+  console.warn('Sync:', msg);
+  if (toastIt) toast(msg);
+  const el = $('#syncStatus');
+  if (el){ el.textContent = msg; el.style.color = 'var(--bad)'; }
+}
+async function ghFetch(url, token, opts){
+  opts = opts || {};
+  const headers = {
+    'Accept': 'application/vnd.github+json',
+    'Authorization': 'Bearer ' + token,
+    'X-GitHub-Api-Version': '2022-11-28'
+  };
+  if (opts.headers) Object.assign(headers, opts.headers);
+  let res;
+  try {
+    res = await fetch(url, {method: opts.method || 'GET', headers, body: opts.body, cache: 'no-store'});
+  } catch(e){
+    throw new Error(navigator.onLine ? 'Offline or network error' : 'Offline');
+  }
+  if (res.status === 401){
+    const err = new Error('Token invalid or expired');
+    err.status = 401;
+    throw err;
+  }
+  if (!res.ok){
+    let msg = 'GitHub error (' + res.status + ')';
+    try { const j = await res.json(); if (j && j.message) msg = 'GitHub: ' + String(j.message); } catch(_){}
+    if (token && msg.indexOf(token) !== -1) msg = msg.split(token).join('…');
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  return res;
+}
+async function findSyncGistId(token){
+  let url = GH_API + '/gists?per_page=100';
+  for (let i = 0; i < 20 && url; i++){
+    const res = await ghFetch(url, token);
+    const gists = await res.json();
+    if (!Array.isArray(gists)) throw new Error('Unexpected response from GitHub');
+    for (const g of gists){
+      if (g && g.files && Object.prototype.hasOwnProperty.call(g.files, SYNC_FILE)) return g.id;
+    }
+    const link = res.headers.get('Link') || '';
+    const next = /<([^>]+)>;\s*rel="next"/.exec(link);
+    url = next ? next[1] : '';
+  }
+  return null;
+}
+async function readSyncGist(token, id){
+  const res = await ghFetch(GH_API + '/gists/' + encodeURIComponent(id), token);
+  const gist = await res.json();
+  const file = gist && gist.files && gist.files[SYNC_FILE];
+  if (!file) throw new Error('Sync gist is missing anime-log.json');
+  let text = file.content || '';
+  if (file.truncated){
+    if (!file.raw_url) throw new Error('Sync file was truncated');
+    const raw = await ghFetch(file.raw_url, token, {headers:{'Accept':'application/vnd.github.raw'}});
+    text = await raw.text();
+  }
+  let data;
+  try { data = JSON.parse(text); }
+  catch(e){ throw new Error('Sync file is not valid JSON'); }
+  if (!data || typeof data !== 'object' || !data.library || !/^\d{4}-\d{2}-\d{2}T/.test(String(data.updatedAt || ''))) throw new Error('Sync file has an unexpected shape');
+  return {updatedAt: String(data.updatedAt), items: itemsFromBackupData(data.library), version: data.version};
+}
+function isNewer(a, b){
+  if (!a) return false;
+  if (!b) return true;
+  return String(a) > String(b);
+}
+function sameLibrary(a, b){
+  // Compare through the backup importer so key order and defaults cannot look like a conflict.
+  const norm = list => JSON.stringify((list || []).map(e => sanitizeEntry(e)));
+  return norm(a) === norm(b);
+}
+function applyRemoteLibrary(items, updatedAt, announce){
+  clearTimeout(syncPushTimer);
+  syncPushTimer = null;
+  const changed = !sameLibrary(library, items);
+  library = items;
+  try { localStorage.setItem(SYNC_UPDATED_KEY, updatedAt); } catch(e){}
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({version:1, items:library})); }
+  catch(e){ toast('⚠️ Storage full — export a backup and remove uploaded posters'); console.error(e); }
+  if (changed) closeSheet();
+  renderAll();
+  if (announce && changed) toast('Library updated from sync');
+}
+async function pushCurrent(){
+  const token = syncToken(), id = syncGistId();
+  if (!token || !id) return;
+  const at = syncUpdatedAt() || new Date().toISOString();
+  if (!syncUpdatedAt()){ try { localStorage.setItem(SYNC_UPDATED_KEY, at); } catch(e){} }
+  const text = JSON.stringify(syncDocument(at), null, 2);
+  await ghFetch(GH_API + '/gists/' + encodeURIComponent(id), token, {
+    method: 'PATCH',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({files: {[SYNC_FILE]: {content: text}}})
+  });
+  if (syncGistId() === id){
+    if (syncUpdatedAt() === at) markSyncOk();
+    else { try { localStorage.removeItem(SYNC_ERR_KEY); } catch(e){} }
+  }
+  paintSyncStatus();
+}
+async function createSyncGist(token, text){
+  const res = await ghFetch(GH_API + '/gists', token, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      description: 'Anime Log sync',
+      public: false,
+      files: {[SYNC_FILE]: {content: text}}
+    })
+  });
+  const gist = await res.json();
+  if (!gist || !gist.id) throw new Error('GitHub did not return a gist id');
+  return gist.id;
+}
+async function connectSync(){
+  const typed = ($('#syncToken').value || '').trim();
+  const token = typed || syncToken();
+  if (!token){ toast('Paste a GitHub token first'); return; }
+  try { localStorage.setItem(SYNC_TOKEN_KEY, token); }
+  catch(e){ toast('Could not store the token'); return; }
+  try { localStorage.removeItem(SYNC_ERR_KEY); } catch(e){}
+  beginSyncUi('Connecting…');
+  try {
+    const existing = await findSyncGistId(token);
+    if (!existing){
+      const at = syncUpdatedAt() || new Date().toISOString();
+      try { localStorage.setItem(SYNC_UPDATED_KEY, at); } catch(e){}
+      const id = await createSyncGist(token, JSON.stringify(syncDocument(at), null, 2));
+      localStorage.setItem(SYNC_GIST_KEY, id);
+      $('#syncToken').value = '';
+      markSyncOk();
+      toast('Connected. Private gist created.');
+      return;
+    }
+    localStorage.setItem(SYNC_GIST_KEY, existing);
+    const remote = await readSyncGist(token, existing);
+    if (library.length && !sameLibrary(library, remote.items)){
+      const useCloud = confirm('A synced library (' + remote.items.length + ' entries) differs from this device (' + library.length + ').\n\nOK = use the cloud copy\nCancel = upload this device\'s copy');
+      if (useCloud){
+        applyRemoteLibrary(remote.items, remote.updatedAt, false);
+        markSyncOk();
+        toast('Using the cloud library');
+      } else {
+        const at = new Date().toISOString();
+        localStorage.setItem(SYNC_UPDATED_KEY, at);
+        await pushCurrent();
+        toast('Uploaded this device\'s library');
+      }
+    } else if (!library.length){
+      applyRemoteLibrary(remote.items, remote.updatedAt, false);
+      markSyncOk();
+      toast(remote.items.length ? 'Downloaded the cloud library' : 'Connected');
+    } else {
+      if (!syncUpdatedAt() || isNewer(remote.updatedAt, syncUpdatedAt())){
+        try { localStorage.setItem(SYNC_UPDATED_KEY, remote.updatedAt); } catch(e){}
+      }
+      markSyncOk();
+      toast('Connected');
+    }
+    $('#syncToken').value = '';
+  } catch(e){
+    showSyncError(e, true);
+  } finally {
+    endSyncUi();
+  }
+}
+function disconnectSync(){
+  clearTimeout(syncPushTimer);
+  syncPushTimer = null;
+  try {
+    localStorage.removeItem(SYNC_TOKEN_KEY);
+    localStorage.removeItem(SYNC_GIST_KEY);
+    localStorage.removeItem(SYNC_ERR_KEY);
+  } catch(e){}
+  const input = $('#syncToken');
+  if (input){ input.value = ''; input.placeholder = 'ghp_…'; }
+  paintSyncStatus();
+  toast('Disconnected. Library on this device is unchanged.');
+}
+async function reconcile(){
+  if (!syncReady()) return;
+  const remote = await readSyncGist(syncToken(), syncGistId());
+  const localAt = syncUpdatedAt();
+  if (isNewer(remote.updatedAt, localAt)){
+    applyRemoteLibrary(remote.items, remote.updatedAt, true);
+    markSyncOk();
+    paintSyncStatus();
+    return;
+  }
+  if (isNewer(localAt, remote.updatedAt)){
+    await pushCurrent();
+    return;
+  }
+  markSyncOk();
+  paintSyncStatus();
+}
+function requestReconcile(manual){
+  if (!syncReady()){
+    if (manual) toast('Connect a GitHub token first');
+    return;
+  }
+  clearTimeout(syncPushTimer);
+  syncPushTimer = null;
+  enqueueSync(async () => {
+    beginSyncUi(manual ? 'Syncing…' : '');
+    try { await reconcile(); }
+    catch(e){ showSyncError(e, !!manual); }
+    finally { endSyncUi(); }
+  });
+}
+$('#syncConnectBtn').onclick = () => {
+  if (syncBusy) return;
+  if (syncReady()) disconnectSync();
+  else enqueueSync(() => connectSync());
+};
+$('#syncNowBtn').onclick = () => { if (!syncBusy) requestReconcile(true); };
+$('#syncToken').addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && !syncReady()){ ev.preventDefault(); $('#syncConnectBtn').click(); }
+});
 
 /* ======================= Bulk add + background matching ======================= */
 function openBulkAdd(){
@@ -799,6 +1128,7 @@ function renderSettings(){
   const un = library.filter(e=>!e.matched).length;
   $('#unmatchedInfo').textContent = un ? `${un} title${un===1?'':'s'} not yet matched to the catalogue (no poster/details).` : 'All titles are matched.';
   $('#lastBackup').textContent = prefs.lastBackup ? `Last backup: ${new Date(prefs.lastBackup).toLocaleString()}` : 'No backup exported yet.';
+  paintSyncStatus();
 }
 $('#srcSel').onchange=()=>{ prefs.source=$('#srcSel').value; savePrefs(); };
 $('#themeSeg').addEventListener('click', ev=>{ const b=ev.target.closest('button'); if(!b) return; prefs.theme=b.dataset.v; savePrefs(); applyTheme(); renderSettings(); });
@@ -840,9 +1170,13 @@ let toastT; function toast(msg){ const t=$('#toast'); t.textContent=msg; t.class
 load(); applyTheme();
 $('#sort').value = prefs.sort;
 show('library');
+requestReconcile(false);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') requestReconcile(false);
+});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(()=>{ /* single-file mode: no SW */ });
-window.AnimeLog = { get library(){ return library; }, catalogSearch, sanitizeEntry, parseCSV, sorted, setPrefs:(p)=>{Object.assign(prefs,p);} }; // for debugging/tests
+window.AnimeLog = { get library(){ return library; }, catalogSearch, sanitizeEntry, parseCSV, sorted, setPrefs:(p)=>{Object.assign(prefs,p);}, save, backupObject, itemsFromBackupData }; // for debugging/tests
 </script>
 </body>
 </html>
