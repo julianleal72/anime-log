@@ -1,5 +1,5 @@
 // Anime Log service worker: offline app shell + cached poster art.
-const SHELL = 'animelog-shell-v5';
+const SHELL = 'animelog-shell-v6';
 const ART = 'animelog-art-v1';
 const SHELL_FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
