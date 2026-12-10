@@ -28,14 +28,14 @@ The project zip didn't come through in the export. I worked from its README and 
 
 **Improvements:**
 1. **Watch tracking:** Watching / Completed / Plan to Watch / On Hold / Dropped, with filter chips and counts
-2. **Episode progress:** ± buttons on the card and in the detail view. Reaching the last episode marks the show completed
+2. **Episode progress:** ± buttons on the card and in the detail view. Tap the episode count to type a number: Enter or leaving the field saves it, Esc cancels, and the usual save, status update, and gist sync still run. Reaching a known total marks the show completed. If the total is unknown, the counter shows **Ep 12** and is not capped. It does not fall back to a lone **?**.
 3. **Rating out of 10, notes, favourites, start/finish dates, rewatch count**
 4. **Backup catalogue:** if Tenrai is down, it automatically switches to AniList for 5 minutes (you can change this in Settings). The stored source preference is still `jikan`, which now means MyAnimeList via Tenrai.
 5. **Manual add + your own poster photo** for obscure OVAs that aren't in any catalogue (your to-watch list has a lot of these)
 6. **Bulk add:** on the Add tab, paste a list of titles. They're added straight away and matched to posters and details in the background
 7. **Your "Every Anime Ever" sheet is ready to import:** `starter-library-from-every-anime-ever.json` has 580 titles (378 completed, 175 plan to watch, 7 watching, 20 on hold). The "Watching v2" details and the to-watch links are carried over into notes
 8. **Re-match** any entry that matched the wrong show, plus **Edit details** to fix the year, type or episode count by hand
-9. **Two extra sorts:** recently updated and my rating. You can also filter by designation, search covers genres, studios and notes, and there's a grid/list toggle
+9. **Sort and search:** recently updated, my rating, and **Studio: A–Z** (titles with no studio stay last). Filter by designation, search titles, genres, studios and notes, and switch between grid and list. The Add tab uses the same search box for studios as well as titles: Tenrai `GET /producers?q=…`, then that studio's anime by popularity, or an AniList studio search (`media` sorted by popularity) if Tenrai is down. Those works are merged in without duplicates, the studio is shown on each result, and a clear title match still comes first
 10. **Better stats:** episodes watched, estimated days watched, average rating, and breakdowns by status, designation, decade and genre, plus your top rated
 11. **CSV export** (opens in Sheets), backup reminder, light/dark/system theme
 12. **Works as one file:** `index.html` runs on its own, even opened directly. The other files only add Home Screen install and offline poster caching when hosted
@@ -66,3 +66,4 @@ The project zip didn't come through in the export. I worked from its README and 
 - Posters come from MyAnimeList or AniList key art. That's usually the official poster, but not always the theatrical one-sheet
 - Auto-matching chooses the TV series or the earliest release when a title is ambiguous. Check sequels and franchises (for example, JoJo matched the 1993 OVA)
 - AniList's API terms limit its use in competing tracker *services*. That's why MyAnimeList (via Tenrai) is the default and AniList is only the backup for this personal, on-device app. Tenrai allows 120 requests per minute per IP and sends open CORS; a 429 still backs off, and a failed Tenrai search falls back to AniList.
+- Entries saved earlier with a MyAnimeList or AniList id but no studio are filled in quietly, one request at a time under that 120 per minute limit, then saved so Sync uploads them. The service worker shell cache is `animelog-shell-v5`.
